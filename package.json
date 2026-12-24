@@ -1,0 +1,21 @@
+{
+  "name": "abm-ui",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/field-user",
+    "apps/supervisor"
+  ],
+  "scripts": {
+    "dev:field": "npm run start --workspace=apps/field-user",
+    "web:field": "npm run web --workspace=apps/field-user",
+    "dev:supervisor": "npm run dev --workspace=apps/supervisor",
+    "typecheck:field": "npm run typecheck --workspace=apps/field-user",
+    "typecheck:supervisor": "npm run typecheck --workspace=apps/supervisor",
+    "lint:supervisor": "npm run lint --workspace=apps/supervisor",
+    "build:supervisor": "npm run build --workspace=apps/supervisor"
+  },
+  "devDependencies": {
+    "next": "16.5.3"
+  }
+}
