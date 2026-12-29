@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  useEffect,
   useMemo,
+  useId,
   useState,
   useSyncExternalStore,
   type FormEvent,
+  type MouseEvent,
   type ReactNode,
 } from "react";
 import styles from "./page.module.css";
@@ -19,6 +22,13 @@ import {
 import SupervisorCapture, {
   type SupervisorCapturedPoint,
 } from "./components/supervisor-capture";
+import {
+  AbmApiClient,
+  ApiRequestError,
+  type ApiAssignment,
+  type ApiEmployee,
+  type ApiMessage,
+} from "@abm/api-client";
 
 type IconName =
   | "dashboard"
@@ -149,69 +159,83 @@ function statusClass(status: AssignmentStatus) {
   }
 }
 
+function MapArtwork({
+  className,
+  preserveAspectRatio = "xMidYMid slice",
+}: {
+  className: string;
+  preserveAspectRatio?: string;
+}) {
+  const gridId = `map-grid-${useId().replace(/:/g, "")}`;
+
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      viewBox="0 0 760 340"
+      preserveAspectRatio={preserveAspectRatio}
+    >
+      <defs>
+        <pattern
+          id={gridId}
+          width="68"
+          height="68"
+          patternUnits="userSpaceOnUse"
+        >
+          <path
+            d="M 68 0 L 0 0 0 68"
+            fill="none"
+            stroke="#ffffff"
+            strokeOpacity=".36"
+            strokeWidth="1"
+          />
+        </pattern>
+      </defs>
+      <rect width="760" height="340" fill="#e5ecd9" />
+      <path
+        d="M0 24 120 0l83 42-29 66-110 9L0 89Zm520 0 118-24 122 39v87l-116 21-55-53-91 8Zm-34 210 86-47 75 29 18 79-111 45-95-33ZM77 213l92-28 66 44-14 74-117 22-62-46Z"
+        fill="#d4e4c4"
+      />
+      <path
+        d="M-25 279c132-61 197-31 283-92s166-111 270-75 152 33 260-55"
+        fill="none"
+        stroke="#b8d9d4"
+        strokeWidth="27"
+      />
+      <path
+        d="M-20 174c137 28 199-58 318-33s178 72 272 19 138-65 212-45"
+        fill="none"
+        stroke="#f8f6e9"
+        strokeWidth="15"
+      />
+      <path
+        d="M-20 174c137 28 199-58 318-33s178 72 272 19 138-65 212-45"
+        fill="none"
+        stroke="#d7cfb1"
+        strokeWidth="2"
+      />
+      <path
+        d="M256-20c-10 91 46 132 22 205s-37 122-31 180M553-20c-61 86-27 131 15 185s55 91 48 195"
+        fill="none"
+        stroke="#faf8ef"
+        strokeWidth="11"
+      />
+      <path
+        d="M256-20c-10 91 46 132 22 205s-37 122-31 180M553-20c-61 86-27 131 15 185s55 91 48 195"
+        fill="none"
+        stroke="#d7cfb1"
+        strokeWidth="1.5"
+      />
+      <rect width="760" height="340" fill={`url(#${gridId})`} />
+    </svg>
+  );
+}
+
 function MapPreview({ assignment }: { assignment: Assignment }) {
   return (
     <div className={styles.mapFrame}>
       <div className={styles.mapCanvas}>
-        <svg
-          aria-hidden="true"
-          className={styles.mapArtwork}
-          viewBox="0 0 760 340"
-          preserveAspectRatio="xMidYMid slice"
-        >
-          <defs>
-            <pattern
-              id="map-grid"
-              width="68"
-              height="68"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M 68 0 L 0 0 0 68"
-                fill="none"
-                stroke="#ffffff"
-                strokeOpacity=".36"
-                strokeWidth="1"
-              />
-            </pattern>
-          </defs>
-          <rect width="760" height="340" fill="#e5ecd9" />
-          <path
-            d="M0 24 120 0l83 42-29 66-110 9L0 89Zm520 0 118-24 122 39v87l-116 21-55-53-91 8Zm-34 210 86-47 75 29 18 79-111 45-95-33ZM77 213l92-28 66 44-14 74-117 22-62-46Z"
-            fill="#d4e4c4"
-          />
-          <path
-            d="M-25 279c132-61 197-31 283-92s166-111 270-75 152 33 260-55"
-            fill="none"
-            stroke="#b8d9d4"
-            strokeWidth="27"
-          />
-          <path
-            d="M-20 174c137 28 199-58 318-33s178 72 272 19 138-65 212-45"
-            fill="none"
-            stroke="#f8f6e9"
-            strokeWidth="15"
-          />
-          <path
-            d="M-20 174c137 28 199-58 318-33s178 72 272 19 138-65 212-45"
-            fill="none"
-            stroke="#d7cfb1"
-            strokeWidth="2"
-          />
-          <path
-            d="M256-20c-10 91 46 132 22 205s-37 122-31 180M553-20c-61 86-27 131 15 185s55 91 48 195"
-            fill="none"
-            stroke="#faf8ef"
-            strokeWidth="11"
-          />
-          <path
-            d="M256-20c-10 91 46 132 22 205s-37 122-31 180M553-20c-61 86-27 131 15 185s55 91 48 195"
-            fill="none"
-            stroke="#d7cfb1"
-            strokeWidth="1.5"
-          />
-          <rect width="760" height="340" fill="url(#map-grid)" />
-        </svg>
+        <MapArtwork className={styles.mapArtwork} />
         <div className={`${styles.mapMarker} ${styles.targetMarker}`} style={{ left: "30%", top: "61%" }}>
           <span>A</span>
         </div>
@@ -255,15 +279,42 @@ type NewAssignmentForm = {
   longitudeB: string;
 };
 
+const supervisorEditableStatuses = [
+  "In progress",
+  "Awaiting review",
+  "Approved",
+] as const;
+type SupervisorEditableStatus = (typeof supervisorEditableStatuses)[number];
+
+function isSupervisorEditableStatus(
+  value: string,
+): value is SupervisorEditableStatus {
+  return supervisorEditableStatuses.some((status) => status === value);
+}
+
+type DemoMapSelection = Coordinate & {
+  left: number;
+  top: number;
+};
+
+const demoMapBounds = {
+  north: 37.795,
+  south: 37.778,
+  west: -122.418,
+  east: -122.398,
+};
+
 type DemoMessage = {
   id: string;
   assignmentId: string | null;
   recipient: string;
   content: string;
   sentAt: string;
+  senderAccountId?: string;
+  acknowledgedAt?: string | null;
 };
 
-type FieldUserForm = Omit<FieldUser, "id">;
+type FieldUserForm = Omit<FieldUser, "id" | "accountId">;
 type AttendanceStatus = "worked" | "missed";
 type AttendanceDay = {
   date: Date;
@@ -320,6 +371,89 @@ function getAttendanceDays(today: Date, weekOffset: number): AttendanceDay[] {
   });
 }
 
+const apiBaseUrl =
+  process.env.NEXT_PUBLIC_ABM_API_URL ?? "http://127.0.0.1:3001";
+
+function toFieldUser(employee: ApiEmployee): FieldUser {
+  return {
+    id: employee.id,
+    name: employee.displayName,
+    idNumber: employee.employeeNumber,
+    phone: employee.phone,
+    email: employee.email,
+    district: employee.district,
+    accountId: employee.accountId ?? null,
+  };
+}
+
+function toAssignment(
+  assignment: ApiAssignment,
+  employees: FieldUser[],
+): Assignment {
+  const targetA = assignment.targets.find((target) => target.slot === "A");
+  const targetB = assignment.targets.find((target) => target.slot === "B");
+  if (!targetA || !targetB) {
+    throw new Error(`Assignment ${assignment.id} is missing a target.`);
+  }
+
+  const employee = employees.find(
+    (candidate) => candidate.id === assignment.employeeId,
+  );
+  const capture = (target: typeof targetA) =>
+    target.capture
+      ? {
+          latitude: target.capture.latitude,
+          longitude: target.capture.longitude,
+          accuracyMeters: target.capture.accuracyMeters,
+        }
+      : null;
+
+  return {
+    id: assignment.id,
+    name: assignment.title,
+    area: assignment.area ?? "Unassigned area",
+    assignee: employee?.name ?? "Unknown employee",
+    due: new Date(assignment.deadlineAt).toLocaleString(),
+    details: assignment.instructions,
+    status:
+      assignment.status === "approved"
+        ? "Approved"
+        : assignment.status === "awaiting_review"
+          ? "Awaiting review"
+          : "In progress",
+    checkpoints: [
+      {
+        name: "Target A",
+        target: { latitude: targetA.latitude, longitude: targetA.longitude },
+        capture: capture(targetA),
+      },
+      {
+        name: "Target B",
+        target: { latitude: targetB.latitude, longitude: targetB.longitude },
+        capture: capture(targetB),
+      },
+    ],
+  };
+}
+
+function toDemoMessage(
+  message: ApiMessage,
+  employee: FieldUser | undefined,
+): DemoMessage {
+  return {
+    id: message.id,
+    assignmentId: message.assignmentId,
+    recipient: employee?.name ?? "Field employee",
+    content: message.body,
+    sentAt: new Date(message.sentAt).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+    senderAccountId: message.senderAccountId,
+    acknowledgedAt: message.acknowledgedAt,
+  };
+}
+
 const messageTemplates = [
   {
     label: "Request a check-in",
@@ -361,14 +495,27 @@ const emptyUserForm: FieldUserForm = {
 export default function Home() {
   const [assignments, setAssignments] = useState(demoAssignments);
   const [fieldUsers, setFieldUsers] = useState(demoFieldUsers);
+  const [apiTokenDraft, setApiTokenDraft] = useState("");
+  const [apiAccessToken, setApiAccessToken] = useState("");
+  const [apiConnected, setApiConnected] = useState(false);
+  const [apiConnecting, setApiConnecting] = useState(false);
+  const [showApiConnect, setShowApiConnect] = useState(false);
+  const [apiError, setApiError] = useState("");
   const [selectedId, setSelectedId] = useState(demoAssignments[0].id);
   const [filter, setFilter] = useState<"All" | "Needs review" | "Active">("All");
   const [query, setQuery] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(initialForm);
   const [formError, setFormError] = useState("");
+  const [mapPickerTarget, setMapPickerTarget] = useState<"A" | "B" | null>(
+    null,
+  );
+  const [mapSelection, setMapSelection] = useState<DemoMapSelection | null>(
+    null,
+  );
   const [toast, setToast] = useState("");
   const [nextNumber, setNextNumber] = useState(2060);
+  const [nextDemoEmployeeId, setNextDemoEmployeeId] = useState(1005);
   const [showSupervisorCapture, setShowSupervisorCapture] = useState(false);
   const [returnToCreateAfterCapture, setReturnToCreateAfterCapture] =
     useState(false);
@@ -389,7 +536,7 @@ export default function Home() {
   const [userToDelete, setUserToDelete] = useState<FieldUser | null>(null);
   const [deleteReplacementId, setDeleteReplacementId] = useState("");
   const [attendanceRecords, setAttendanceRecords] = useState<
-    Record<string, AttendanceStatus>
+    Record<string, AttendanceStatus | "pending">
   >({});
   const [attendanceWeekOffset, setAttendanceWeekOffset] = useState(0);
   const todayKey = useSyncExternalStore(
@@ -460,6 +607,153 @@ export default function Home() {
     (assignment) => assignment.status === "Approved",
   ).length;
 
+  async function loadApiWorkspace(token: string) {
+    const client = new AbmApiClient(apiBaseUrl, token);
+    const [apiEmployees, apiAssignments] = await Promise.all([
+      client.getEmployees(),
+      client.getAssignments(),
+    ]);
+    const employees = apiEmployees.map(toFieldUser);
+    const mappedAssignments = apiAssignments.map((assignment) =>
+      toAssignment(assignment, employees),
+    );
+    return { client, employees, assignments: mappedAssignments };
+  }
+
+  function applyApiWorkspace(data: {
+    employees: FieldUser[];
+    assignments: Assignment[];
+  }) {
+    setFieldUsers(data.employees);
+    setAssignments(data.assignments);
+    setSelectedId((current) =>
+      data.assignments.some((assignment) => assignment.id === current)
+        ? current
+        : (data.assignments[0]?.id ?? ""),
+    );
+    setForm((current) => ({
+      ...current,
+      assignee: data.employees.some((employee) => employee.name === current.assignee)
+        ? current.assignee
+        : (data.employees[0]?.name ?? ""),
+    }));
+    setMessageRecipient((current) =>
+      data.employees.some((employee) => employee.name === current)
+        ? current
+        : (data.employees[0]?.name ?? ""),
+    );
+  }
+
+  async function connectApi(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const token = apiTokenDraft.trim();
+    setApiConnecting(true);
+    setApiError("");
+    try {
+      const data = await loadApiWorkspace(token);
+      applyApiWorkspace(data);
+      setApiAccessToken(token);
+      setApiConnected(true);
+      setShowApiConnect(false);
+      setApiTokenDraft("");
+      showMessage("Connected to ABM. Changes now sync with the API.");
+    } catch (error) {
+      setApiError(
+        error instanceof Error
+          ? error.message
+          : "Could not connect to the ABM API.",
+      );
+    } finally {
+      setApiConnecting(false);
+    }
+  }
+
+  async function refreshApiWorkspace() {
+    if (!apiAccessToken) return;
+    setApiError("");
+    try {
+      const data = await loadApiWorkspace(apiAccessToken);
+      applyApiWorkspace(data);
+      showMessage("Workspace refreshed from the API.");
+    } catch (error) {
+      setApiError(
+        error instanceof Error
+          ? error.message
+          : "Could not refresh data from the ABM API.",
+      );
+      if (error instanceof ApiRequestError && error.status === 401) {
+        setApiConnected(false);
+        setApiAccessToken("");
+      }
+    }
+  }
+
+  function disconnectApi() {
+    setApiConnected(false);
+    setApiAccessToken("");
+    setApiError("");
+    setAssignments(demoAssignments);
+    setFieldUsers(demoFieldUsers);
+    setSelectedId(demoAssignments[0]?.id ?? "");
+    setAttendanceRecords({});
+    setMessages([]);
+    showMessage("Disconnected. The screen is back in demo mode.");
+  }
+
+  useEffect(() => {
+    if (!apiConnected || !apiAccessToken || attendanceDays.length !== 5) return;
+    let active = true;
+    const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+    Promise.all(attendanceDays.map((day) => client.getAttendance(day.key)))
+      .then((groups) => {
+        if (!active) return;
+        const next: Record<string, AttendanceStatus | "pending"> = {};
+        groups.flat().forEach((record) => {
+          next[`${record.employeeId}:${record.workDate}`] =
+            record.status === "unmarked" ? "pending" : record.status;
+        });
+        setAttendanceRecords(next);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setApiError(
+            error instanceof Error
+              ? error.message
+              : "Could not load attendance from the API.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiConnected, apiAccessToken, attendanceWeekOffset, todayKey]);
+
+  useEffect(() => {
+    if (!apiConnected || !apiAccessToken || !selected) return;
+    let active = true;
+    const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+    const employee = fieldUsers.find((user) => user.name === selected.assignee);
+    client
+      .getMessages(selected.id)
+      .then((apiMessages) => {
+        if (active) {
+          setMessages(apiMessages.map((message) => toDemoMessage(message, employee)));
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setApiError(
+            error instanceof Error
+              ? error.message
+              : "Could not load the assignment conversation.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiConnected, apiAccessToken, selectedId, fieldUsers]);
+
   function openAddUserForm() {
     setEditingUserId(null);
     setUserForm(emptyUserForm);
@@ -485,7 +779,7 @@ export default function Home() {
     setUserFormError("");
   }
 
-  function saveFieldUser(event: FormEvent<HTMLFormElement>) {
+  async function saveFieldUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const name = userForm.name.trim();
     const idNumber = userForm.idNumber.trim();
@@ -513,8 +807,43 @@ export default function Home() {
     }
 
     const existing = fieldUsers.find((user) => user.id === editingUserId);
+    if (apiConnected && apiAccessToken) {
+      const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+      try {
+        const input = {
+          displayName: name,
+          employeeNumber: idNumber,
+          phone,
+          email,
+          district,
+        };
+        if (existing) {
+          await client.updateEmployee(existing.id, input);
+        } else {
+          await client.createEmployee(input);
+        }
+        const data = await loadApiWorkspace(apiAccessToken);
+        applyApiWorkspace(data);
+        setShowUserForm(false);
+        setEditingUserId(null);
+        setUserForm(emptyUserForm);
+        showMessage(
+          existing
+            ? `${name}'s profile was updated and synced.`
+            : `${name} was added to the field team.`,
+        );
+      } catch (error) {
+        setUserFormError(
+          error instanceof Error
+            ? error.message
+            : "Could not save the employee profile.",
+        );
+      }
+      return;
+    }
+
     const updatedUser: FieldUser = {
-      id: existing?.id ?? `field-user-${Date.now()}`,
+      id: existing?.id ?? `field-user-${nextDemoEmployeeId}`,
       name,
       idNumber,
       phone,
@@ -553,6 +882,7 @@ export default function Home() {
         );
       }
     } else {
+      setNextDemoEmployeeId((current) => current + 1);
       setFieldUsers((current) => [...current, updatedUser]);
       setForm((current) =>
         current.assignee ? current : { ...current, assignee: name },
@@ -576,11 +906,33 @@ export default function Home() {
     setDeleteReplacementId(replacement?.id ?? "");
   }
 
-  function updateAttendanceStatus(
+  async function updateAttendanceStatus(
     userId: string,
     date: string,
     status: AttendanceStatus | "pending",
   ) {
+    if (apiConnected && apiAccessToken) {
+      try {
+        const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+        await client.markAttendance(
+          userId,
+          date,
+          status === "pending" ? "unmarked" : status,
+        );
+        setAttendanceRecords((current) => ({
+          ...current,
+          [`${userId}:${date}`]: status,
+        }));
+      } catch (error) {
+        setApiError(
+          error instanceof Error
+            ? error.message
+            : "Could not save the attendance mark.",
+        );
+      }
+      return;
+    }
+
     const recordKey = `${userId}:${date}`;
     setAttendanceRecords((current) => {
       const next = { ...current };
@@ -593,8 +945,28 @@ export default function Home() {
     });
   }
 
-  function confirmDeleteUser() {
+  async function confirmDeleteUser() {
     if (!userToDelete) return;
+
+    if (apiConnected && apiAccessToken) {
+      try {
+        const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+        await client.deleteEmployee(userToDelete.id);
+        const data = await loadApiWorkspace(apiAccessToken);
+        applyApiWorkspace(data);
+        setUserToDelete(null);
+        showMessage(
+          `${userToDelete.name} was removed. The API applied its linked-data deletion rules.`,
+        );
+      } catch (error) {
+        setApiError(
+          error instanceof Error
+            ? error.message
+            : "Could not remove the employee.",
+        );
+      }
+      return;
+    }
 
     const remainingUsers = fieldUsers.filter(
       (user) => user.id !== userToDelete.id,
@@ -634,8 +1006,73 @@ export default function Home() {
     window.setTimeout(() => setToast(""), 3200);
   }
 
-  function setStatus(id: string, status: AssignmentStatus, message: string) {
+  async function setStatus(
+    id: string,
+    status: AssignmentStatus,
+    message: string,
+  ) {
     const assignment = assignments.find((item) => item.id === id);
+    if (apiConnected && apiAccessToken) {
+      try {
+        const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+        if (status === "Recapture requested") {
+          const remoteAssignment = await client.getAssignment(id);
+          const target = remoteAssignment.targets.find(
+            (candidate) => candidate.capture !== null,
+          );
+          if (!target) {
+            throw new Error("Capture a target before requesting a recapture.");
+          }
+          await client.createReview(
+            id,
+            target.id,
+            "recapture_requested",
+            "Please recapture this target.",
+          );
+          await client.updateAssignmentStatus(id, "in_progress");
+          const employee = fieldUsers.find(
+            (candidate) => candidate.id === remoteAssignment.employeeId,
+          );
+          if (employee?.accountId) {
+            await client.sendMessage(
+              id,
+              employee.accountId,
+              "Please revisit the assigned point and capture it again. Contact your supervisor if you need help.",
+            );
+            setMessages(
+              (await client.getMessages(id)).map((item) =>
+                toDemoMessage(item, employee),
+              ),
+            );
+          }
+          showMessage(
+            employee?.accountId
+              ? "Recapture request saved and sent to the field employee."
+              : "Recapture request saved. The employee does not have an active account to receive a message.",
+          );
+        } else {
+          await client.updateAssignmentStatus(
+            id,
+            status === "Approved"
+              ? "approved"
+              : status === "Awaiting review"
+                ? "awaiting_review"
+                : "in_progress",
+          );
+          showMessage(`Assignment status changed to ${status} and synced.`);
+        }
+        const data = await loadApiWorkspace(apiAccessToken);
+        applyApiWorkspace(data);
+      } catch (error) {
+        setApiError(
+          error instanceof Error
+            ? error.message
+            : "Could not update the assignment.",
+        );
+      }
+      return;
+    }
+
     setAssignments((current) =>
       current.map((item) =>
         item.id === id ? { ...item, status } : item,
@@ -670,6 +1107,24 @@ export default function Home() {
     showMessage(message);
   }
 
+  function updateAssignmentStatus(id: string, status: SupervisorEditableStatus) {
+    void setStatus(id, status, `Assignment status changed to ${status}.`);
+  }
+
+  function selectAssignment(id: string) {
+    setSelectedId(id);
+    if (window.matchMedia("(max-width: 1020px)").matches) {
+      window.requestAnimationFrame(() => {
+        document.getElementById("assignment-details")?.scrollIntoView({
+          behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+            ? "auto"
+            : "smooth",
+          block: "start",
+        });
+      });
+    }
+  }
+
   function openMessageComposer(recipient: string, assignmentId?: string) {
     if (!fieldUsers.some((user) => user.name === recipient)) return;
     const recipientAssignment = assignments.find(
@@ -685,10 +1140,46 @@ export default function Home() {
     setMessageDraft(content.replaceAll("{name}", messageRecipient.split(" ")[0]));
   }
 
-  function sendDemoMessage(event: FormEvent<HTMLFormElement>) {
+  async function sendDemoMessage(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const content = messageDraft.trim();
     if (!content) return;
+
+    if (apiConnected && apiAccessToken) {
+      const employee = fieldUsers.find(
+        (user) => user.name === messageRecipient,
+      );
+      if (!messageAssignmentId || !employee?.accountId) {
+        setApiError(
+          "This employee needs an active account and assignment before messaging is available.",
+        );
+        return;
+      }
+      try {
+        const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+        await client.sendMessage(
+          messageAssignmentId,
+          employee.accountId,
+          content,
+        );
+        setMessages(
+          (await client.getMessages(messageAssignmentId)).map((item) =>
+            toDemoMessage(item, employee),
+          ),
+        );
+        setShowMessageComposer(false);
+        setMessageDraft("");
+        setApiError("");
+        showMessage(`Message sent to ${messageRecipient}.`);
+      } catch (error) {
+        setApiError(
+          error instanceof Error
+            ? error.message
+            : "Could not send the assignment message.",
+        );
+      }
+      return;
+    }
 
     setMessages((current) => [
       ...current,
@@ -748,7 +1239,7 @@ export default function Home() {
     setShowCreate(true);
   }
 
-  function createAssignment(event: FormEvent<HTMLFormElement>) {
+  async function createAssignment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const latitudeA = Number(form.latitudeA);
     const longitudeA = Number(form.longitudeA);
@@ -774,6 +1265,47 @@ export default function Home() {
     const dueDateTime = new Date(`${form.dueDate}T${form.dueTime}`);
     if (Number.isNaN(dueDateTime.getTime())) {
       setFormError("Choose a valid assignment date and time.");
+      return;
+    }
+
+    if (apiConnected && apiAccessToken) {
+      const employee = fieldUsers.find((user) => user.name === form.assignee);
+      if (!employee) {
+        setFormError("Choose an employee from the connected API roster.");
+        return;
+      }
+      try {
+        const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+        const created = await client.createAssignment({
+          employeeId: employee.id,
+          title: form.name.trim(),
+          area: form.area.trim() || undefined,
+          instructions:
+            form.details.trim() || "Complete both assigned target captures.",
+          scheduledAt: dueDateTime.toISOString(),
+          deadlineAt: dueDateTime.toISOString(),
+          targets: [
+            { slot: "A", latitude: latitudeA, longitude: longitudeA },
+            { slot: "B", latitude: latitudeB, longitude: longitudeB },
+          ],
+        });
+        const data = await loadApiWorkspace(apiAccessToken);
+        applyApiWorkspace(data);
+        setSelectedId(created.id);
+        setShowCreate(false);
+        setForm({
+          ...initialForm,
+          assignee: employee.name,
+        });
+        setFormError("");
+        showMessage("Assignment created and synced with the field app.");
+      } catch (error) {
+        setFormError(
+          error instanceof Error
+            ? error.message
+            : "Could not create the assignment.",
+        );
+      }
       return;
     }
 
@@ -823,6 +1355,73 @@ export default function Home() {
   function updateForm(field: keyof NewAssignmentForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));
     setFormError("");
+  }
+
+  function openMapPicker(target: "A" | "B") {
+    setMapPickerTarget(target);
+    setMapSelection(null);
+  }
+
+  function openCreateDialog() {
+    setMapPickerTarget(null);
+    setMapSelection(null);
+    setShowCreate(true);
+  }
+
+  function closeCreateDialog() {
+    setMapPickerTarget(null);
+    setMapSelection(null);
+    setShowCreate(false);
+  }
+
+  function placeDemoMapPin(event: MouseEvent<HTMLButtonElement>) {
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const left =
+      event.detail === 0
+        ? 50
+        : Math.min(
+            100,
+            Math.max(0, ((event.clientX - bounds.left) / bounds.width) * 100),
+          );
+    const top =
+      event.detail === 0
+        ? 50
+        : Math.min(
+            100,
+            Math.max(0, ((event.clientY - bounds.top) / bounds.height) * 100),
+          );
+
+    setMapSelection({
+      latitude: Number(
+        (
+          demoMapBounds.north -
+          (top / 100) * (demoMapBounds.north - demoMapBounds.south)
+        ).toFixed(5),
+      ),
+      longitude: Number(
+        (
+          demoMapBounds.west +
+          (left / 100) * (demoMapBounds.east - demoMapBounds.west)
+        ).toFixed(5),
+      ),
+      left,
+      top,
+    });
+  }
+
+  function useDemoMapSelection() {
+    if (!mapPickerTarget || !mapSelection) return;
+
+    const latitude = mapSelection.latitude.toFixed(5);
+    const longitude = mapSelection.longitude.toFixed(5);
+    setForm((current) =>
+      mapPickerTarget === "A"
+        ? { ...current, latitudeA: latitude, longitudeA: longitude }
+        : { ...current, latitudeB: latitude, longitudeB: longitude },
+    );
+    setFormError("");
+    setMapPickerTarget(null);
+    setMapSelection(null);
   }
 
   return (
@@ -941,6 +1540,85 @@ export default function Home() {
           />
         ) : (
         <div className={styles.content}>
+          <section className={styles.apiSyncCard} aria-label="API synchronization">
+            <div className={styles.apiSyncCopy}>
+              <div className={styles.apiSyncHeading}>
+                <span
+                  className={`${styles.apiSyncDot} ${apiConnected ? styles.apiSyncDotConnected : ""}`}
+                />
+                <strong>{apiConnected ? "API connected" : "Demo mode"}</strong>
+                <span className={styles.apiSyncUrl}>{apiBaseUrl}</span>
+              </div>
+              <p>
+                {apiConnected
+                  ? "Employee, assignment, attendance, and message changes sync to the API."
+                  : "Demo data stays in this browser. Connect with an identity-provider access token to sync."}
+              </p>
+            </div>
+            <div className={styles.apiSyncActions}>
+              {apiConnected ? (
+                <>
+                  <button
+                    className={styles.apiSyncButton}
+                    onClick={() => void refreshApiWorkspace()}
+                    type="button"
+                  >
+                    Sync now
+                  </button>
+                  <button
+                    className={styles.apiSyncLink}
+                    onClick={disconnectApi}
+                    type="button"
+                  >
+                    Disconnect
+                  </button>
+                </>
+              ) : (
+                <button
+                  className={styles.apiSyncButton}
+                  onClick={() => {
+                    setApiError("");
+                    setShowApiConnect((current) => !current);
+                  }}
+                  type="button"
+                >
+                  {showApiConnect ? "Cancel" : "Connect API"}
+                </button>
+              )}
+            </div>
+            {showApiConnect && !apiConnected ? (
+              <form className={styles.apiConnectForm} onSubmit={connectApi}>
+                <label>
+                  OIDC access token
+                  <input
+                    autoComplete="off"
+                    onChange={(event) => setApiTokenDraft(event.target.value)}
+                    placeholder="Paste a valid bearer access token"
+                    required
+                    type="password"
+                    value={apiTokenDraft}
+                  />
+                </label>
+                <button
+                  className={styles.apiSyncButton}
+                  disabled={apiConnecting}
+                  type="submit"
+                >
+                  {apiConnecting ? "Connecting…" : "Connect"}
+                </button>
+                <small>
+                  The token stays in page memory and is cleared when you
+                  disconnect or reload. Sign-in remains provider-neutral.
+                </small>
+              </form>
+            ) : null}
+            {apiError ? (
+              <p className={styles.apiSyncError} role="alert">
+                {apiError}
+              </p>
+            ) : null}
+          </section>
+
           <section className={styles.pageHeading}>
             <div>
               <div className={styles.dateLabel}>FIELD OPERATIONS · DAILY VIEW</div>
@@ -952,7 +1630,7 @@ export default function Home() {
               type="button"
               aria-haspopup="dialog"
               aria-controls="new-assignment-dialog"
-              onClick={() => setShowCreate(true)}
+              onClick={openCreateDialog}
             >
               <Icon name="plus" size={17} />
               New assignment
@@ -1034,9 +1712,11 @@ export default function Home() {
                 ) : (
                   visibleAssignments.map((assignment) => (
                     <button
+                      aria-label={`View ${assignment.name}, ${assignment.status}, assigned to ${assignment.assignee}`}
+                      aria-pressed={selectedId === assignment.id}
                       className={`${styles.assignmentRow} ${selectedId === assignment.id ? styles.assignmentSelected : ""}`}
                       key={assignment.id}
-                      onClick={() => setSelectedId(assignment.id)}
+                      onClick={() => selectAssignment(assignment.id)}
                       type="button"
                     >
                       <span className={styles.assignmentPin}><Icon name="pin" size={18} /></span>
@@ -1057,12 +1737,20 @@ export default function Home() {
                 )}
               </div>
               <div className={styles.queueFooter}>
-                <span>Demo assignments are stored only in this browser session.</span>
+                <span>
+                  {apiConnected
+                    ? "Assignment data is synced with the ABM API."
+                    : "Demo assignments are stored only in this browser session."}
+                </span>
               </div>
             </section>
 
             {selected ? (
-              <section className={styles.detailCard} aria-label={`Details for ${selected.name}`}>
+              <section
+                className={styles.detailCard}
+                id="assignment-details"
+                aria-label={`Details for ${selected.name}`}
+              >
                 <div className={styles.detailHeader}>
                   <div>
                     <div className={styles.detailId}>{selected.id}<span>·</span>{selected.area}</div>
@@ -1085,7 +1773,33 @@ export default function Home() {
                       <p className={styles.assignmentDetails}>{selected.details}</p>
                     ) : null}
                   </div>
-                  <span className={`${styles.statusBadge} ${statusClass(selected.status)}`}><i />{selected.status}</span>
+                  <label
+                    className={`${styles.assignmentStatusControl} ${statusClass(selected.status)}`}
+                  >
+                    <span>Status</span>
+                    <select
+                      aria-label={`Assignment status for ${selected.name}`}
+                      className={styles.assignmentStatusSelect}
+                      onChange={(event) => {
+                        const status = event.target.value;
+                        if (isSupervisorEditableStatus(status)) {
+                          updateAssignmentStatus(selected.id, status);
+                        }
+                      }}
+                      value={selected.status}
+                    >
+                      {supervisorEditableStatuses.map((status) => (
+                        <option key={status} value={status}>
+                          {status}
+                        </option>
+                      ))}
+                      {selected.status === "Recapture requested" ? (
+                        <option disabled value="Recapture requested">
+                          Recapture requested
+                        </option>
+                      ) : null}
+                    </select>
+                  </label>
                 </div>
 
                 <MapPreview assignment={selected} />
@@ -1130,7 +1844,11 @@ export default function Home() {
 
                 <div className={styles.reviewActions}>
                   {selected.status === "Approved" ? (
-                    <span>This assignment has been approved in this demo session.</span>
+                    <span>
+                      {apiConnected
+                        ? "This assignment has been approved in the ABM API."
+                        : "This assignment has been approved in this demo session."}
+                    </span>
                   ) : hasBothCaptures ? (
                     <>
                       <span>Distance and accuracy are review aids; supervisor decides the outcome.</span>
@@ -1164,7 +1882,11 @@ export default function Home() {
                   <div className={styles.communicationHeader}>
                     <div>
                       <h3>Field-user messages</h3>
-                      <p>Assignment conversation · local demo only</p>
+                      <p>
+                        {apiConnected
+                          ? "Assignment conversation · synced with the ABM API"
+                          : "Assignment conversation · local demo only"}
+                      </p>
                     </div>
                     {selectedAssigneeIsActive ? (
                       <button
@@ -1188,17 +1910,29 @@ export default function Home() {
                       {selectedMessages.slice(-3).reverse().map((message) => (
                         <article className={styles.messageBubble} key={message.id}>
                           <div className={styles.messageMeta}>
-                            <strong>Alex Morgan · Supervisor</strong>
+                            <strong>
+                              {apiConnected
+                                ? "Supervisor"
+                                : "Alex Morgan · Supervisor"}
+                            </strong>
                             <span>{message.sentAt}</span>
                           </div>
                           <p>{message.content}</p>
-                          <span className={styles.localDelivery}>Saved locally · not delivered</span>
+                          <span className={styles.localDelivery}>
+                            {apiConnected
+                              ? message.acknowledgedAt
+                                ? "Acknowledged by field user"
+                                : "Sent through the ABM API"
+                              : "Saved locally · not delivered"}
+                          </span>
                         </article>
                       ))}
                     </div>
                   ) : (
                     <div className={styles.messageEmpty}>
-                      No messages in this demo thread yet. Send an instruction or ask for a check-in.
+                      {apiConnected
+                        ? "No messages in this assignment thread yet. Send an instruction or ask for a check-in."
+                        : "No messages in this demo thread yet. Send an instruction or ask for a check-in."}
                     </div>
                   )}
                 </section>
@@ -1405,7 +2139,7 @@ export default function Home() {
 
       {showCreate ? (
         <div className={styles.modalBackdrop} onMouseDown={(event) => {
-          if (event.target === event.currentTarget) setShowCreate(false);
+          if (event.target === event.currentTarget) closeCreateDialog();
         }}>
           <section
             className={styles.modal}
@@ -1417,13 +2151,80 @@ export default function Home() {
             <div className={styles.modalHeader}>
               <div>
                 <div className={styles.detailId}>SUPERVISOR WORKSPACE</div>
-                <h2 id="create-title">New assignment</h2>
-                <p>Create a two-point coordinate task and assign it to a field user.</p>
+                <h2 id="create-title">
+                  {mapPickerTarget
+                    ? `Choose Target ${mapPickerTarget} on map`
+                    : "New assignment"}
+                </h2>
+                <p>
+                  {mapPickerTarget
+                    ? "Click or tap the illustrative map to place a pin."
+                    : "Create a two-point coordinate task and assign it to a field user."}
+                </p>
               </div>
-              <button className={styles.closeButton} type="button" aria-label="Close dialog" onClick={() => setShowCreate(false)}>
+              <button className={styles.closeButton} type="button" aria-label="Close dialog" onClick={closeCreateDialog}>
                 <Icon name="close" />
               </button>
             </div>
+            {mapPickerTarget ? (
+              <div className={styles.targetMapPicker}>
+                <div className={styles.targetMapCanvas}>
+                  <MapArtwork
+                    className={styles.targetMapArtwork}
+                    preserveAspectRatio="none"
+                  />
+                  <button
+                    className={styles.targetMapHitArea}
+                    onClick={placeDemoMapPin}
+                    type="button"
+                    aria-label={`Place a pin for Target ${mapPickerTarget} on the illustrative demo map`}
+                  />
+                  {mapSelection ? (
+                    <div
+                      className={`${styles.mapMarker} ${styles.targetMarker} ${styles.pickedMapMarker}`}
+                      style={{
+                        left: `${mapSelection.left}%`,
+                        top: `${mapSelection.top}%`,
+                      }}
+                      aria-hidden="true"
+                    >
+                      <span>{mapPickerTarget}</span>
+                    </div>
+                  ) : null}
+                  <span className={styles.demoMapLabel}>NON-GEOGRAPHIC DEMO MAP</span>
+                </div>
+                <output className={styles.mapSelectionOutput} aria-live="polite">
+                  {mapSelection
+                    ? `Target ${mapPickerTarget}: ${formatCoordinate(mapSelection)}`
+                    : "No pin selected. Click or tap the map to place one."}
+                </output>
+                <p className={styles.demoMapNotice}>
+                  This local illustration is not a real map. Pin positions produce
+                  approximate demo coordinates and must not be used as real field
+                  locations. No map service is contacted.
+                </p>
+                <div className={styles.mapPickerActions}>
+                  <button
+                    className={styles.secondaryButton}
+                    onClick={() => {
+                      setMapPickerTarget(null);
+                      setMapSelection(null);
+                    }}
+                    type="button"
+                  >
+                    Back to assignment
+                  </button>
+                  <button
+                    className={styles.primaryButton}
+                    disabled={!mapSelection}
+                    onClick={useDemoMapSelection}
+                    type="button"
+                  >
+                    Use this location
+                  </button>
+                </div>
+              </div>
+            ) : (
             <form className={styles.assignmentForm} onSubmit={createAssignment}>
               <label>
                 Assignment name
@@ -1472,14 +2273,34 @@ export default function Home() {
                 </label>
               </div>
               <div className={styles.coordinateFormGroup}>
-                <strong>Target A</strong>
+                <div className={styles.coordinateGroupHeading}>
+                  <strong>Target A</strong>
+                  <button
+                    className={styles.pickOnMapButton}
+                    onClick={() => openMapPicker("A")}
+                    type="button"
+                  >
+                    <Icon name="pin" size={13} />
+                    Choose on map
+                  </button>
+                </div>
                 <div className={styles.formTwoColumns}>
                   <label>Latitude<input required type="number" step="any" min="-90" max="90" value={form.latitudeA} onChange={(event) => updateForm("latitudeA", event.target.value)} placeholder="37.78342" /></label>
                   <label>Longitude<input required type="number" step="any" min="-180" max="180" value={form.longitudeA} onChange={(event) => updateForm("longitudeA", event.target.value)} placeholder="-122.40918" /></label>
                 </div>
               </div>
               <div className={styles.coordinateFormGroup}>
-                <strong>Target B</strong>
+                <div className={styles.coordinateGroupHeading}>
+                  <strong>Target B</strong>
+                  <button
+                    className={styles.pickOnMapButton}
+                    onClick={() => openMapPicker("B")}
+                    type="button"
+                  >
+                    <Icon name="pin" size={13} />
+                    Choose on map
+                  </button>
+                </div>
                 <div className={styles.formTwoColumns}>
                   <label>Latitude<input required type="number" step="any" min="-90" max="90" value={form.latitudeB} onChange={(event) => updateForm("latitudeB", event.target.value)} placeholder="37.79066" /></label>
                   <label>Longitude<input required type="number" step="any" min="-180" max="180" value={form.longitudeB} onChange={(event) => updateForm("longitudeB", event.target.value)} placeholder="-122.40271" /></label>
@@ -1495,10 +2316,15 @@ export default function Home() {
               </button>
               {formError ? <p className={styles.formError} role="alert">{formError}</p> : null}
               <div className={styles.modalFooter}>
-                <span>Saved to local demo state only.</span>
+                <span>
+                  {apiConnected
+                    ? "Assignment syncs to the ABM API."
+                    : "Saved to local demo state only."}
+                </span>
                 <button className={styles.primaryButton} type="submit"><Icon name="plus" size={16} />Create assignment</button>
               </div>
             </form>
+            )}
           </section>
         </div>
       ) : null}
@@ -1578,7 +2404,11 @@ export default function Home() {
               </label>
               <div className={styles.messageComposerFoot}>
                 <span>{messageDraft.length} / 500 characters</span>
-                <span>Local demo only · no message is delivered</span>
+                <span>
+                  {apiConnected
+                    ? "Message will sync to the assignment thread"
+                    : "Local demo only · no message is delivered"}
+                </span>
               </div>
               <div className={styles.modalFooter}>
                 <span>Added to the selected assignment thread.</span>
@@ -1609,14 +2439,18 @@ export default function Home() {
           >
             <div className={styles.modalHeader}>
               <div>
-                <div className={styles.detailId}>FIELD TEAM · LOCAL DEMO</div>
+                <div className={styles.detailId}>
+                  FIELD TEAM · {apiConnected ? "API SYNC" : "LOCAL DEMO"}
+                </div>
                 <h2 id="employee-title">
                   {editingUserId ? "Update employee details" : "Recruit field employee"}
                 </h2>
                 <p>
                   {editingUserId
                     ? "Edit the employee profile used by the supervisor dashboard."
-                    : "Add a field employee profile to the local assignment roster."}
+                    : apiConnected
+                      ? "Create a field employee profile in the connected ABM API."
+                      : "Add a field employee profile to the local assignment roster."}
                 </p>
               </div>
               <button
@@ -1684,7 +2518,11 @@ export default function Home() {
                 <p className={styles.formError} role="alert">{userFormError}</p>
               ) : null}
               <div className={styles.modalFooter}>
-                <span>Demo profile only · no login or invitation is created.</span>
+                <span>
+                  {apiConnected
+                    ? "Profile syncs to the API · login and invitation are managed separately."
+                    : "Demo profile only · no login or invitation is created."}
+                </span>
                 <button className={styles.primaryButton} type="submit">
                   <Icon name={editingUserId ? "check" : "plus"} size={15} />
                   {editingUserId ? "Save changes" : "Add employee"}
@@ -1712,11 +2550,14 @@ export default function Home() {
           >
             <div className={styles.modalHeader}>
               <div>
-                <div className={styles.detailId}>FIELD TEAM · LOCAL DEMO</div>
+                <div className={styles.detailId}>
+                  FIELD TEAM · {apiConnected ? "API SYNC" : "LOCAL DEMO"}
+                </div>
                 <h2 id="remove-employee-title">Remove {userToDelete.name}?</h2>
                 <p>
-                  The profile will leave the active roster. Completed and review
-                  history will remain in the demo.
+                  {apiConnected
+                    ? "The employee profile will be removed from the connected API."
+                    : "The profile will leave the active roster. Completed and review history will remain in the demo."}
                 </p>
               </div>
               <button
@@ -1756,7 +2597,11 @@ export default function Home() {
               </div>
             ) : null}
             <div className={styles.modalFooter}>
-              <span>This action only affects the local demo roster.</span>
+              <span>
+                {apiConnected
+                  ? "This removes the employee from the connected API."
+                  : "This action only affects the local demo roster."}
+              </span>
               <div className={styles.deleteModalActions}>
                 <button
                   className={styles.secondaryButton}

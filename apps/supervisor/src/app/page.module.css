@@ -304,6 +304,137 @@
   padding: 34px 38px 23px;
 }
 
+.apiSyncCard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 11px 18px;
+  margin-bottom: 19px;
+  padding: 13px 15px;
+  border: 1px solid #e2e9e1;
+  border-radius: 11px;
+  background: #fff;
+}
+
+.apiSyncCopy {
+  min-width: 0;
+}
+
+.apiSyncHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #34463a;
+  font-size: 10px;
+}
+
+.apiSyncDot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #d4a357;
+}
+
+.apiSyncDotConnected {
+  background: #63a77b;
+}
+
+.apiSyncUrl {
+  overflow: hidden;
+  color: #929c94;
+  font-size: 8px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.apiSyncCopy p {
+  margin: 5px 0 0 16px;
+  color: #818c83;
+  font-size: 9px;
+  line-height: 1.45;
+}
+
+.apiSyncActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.apiSyncButton {
+  min-height: 31px;
+  padding: 0 11px;
+  border: 1px solid #285b43;
+  border-radius: 7px;
+  background: #285b43;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 680;
+}
+
+.apiSyncButton:hover:not(:disabled) {
+  background: #1f4c38;
+}
+
+.apiSyncButton:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+.apiSyncLink {
+  border: 0;
+  background: transparent;
+  color: #758279;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+}
+
+.apiConnectForm {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 9px 12px;
+  padding-top: 11px;
+  border-top: 1px solid #eef1ed;
+}
+
+.apiConnectForm label {
+  display: grid;
+  gap: 5px;
+  color: #5f6d62;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.apiConnectForm input {
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid #dce4dc;
+  border-radius: 7px;
+  color: #34463a;
+  font: inherit;
+  font-size: 10px;
+}
+
+.apiConnectForm small,
+.apiSyncError {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #89938b;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
+.apiSyncError {
+  color: #a3453b;
+}
+
 .pageHeading,
 .sectionHeading,
 .detailHeader,
@@ -698,6 +829,55 @@
 .detailHeader {
   align-items: flex-start;
   margin-bottom: 14px;
+}
+
+.assignmentStatusControl {
+  display: grid;
+  flex: 0 0 auto;
+  gap: 4px;
+}
+
+.assignmentStatusControl > span {
+  color: #849087;
+  font-size: 8px;
+  font-weight: 650;
+}
+
+.assignmentStatusSelect {
+  min-height: 30px;
+  padding: 0 23px 0 9px;
+  border: 1px solid #dfe6df;
+  border-radius: 7px;
+  background: #fff;
+  color: #526457;
+  cursor: pointer;
+  font: inherit;
+  font-size: 9px;
+  font-weight: 650;
+}
+
+.statusReview .assignmentStatusSelect {
+  border-color: #f1dfbc;
+  background: #fff8eb;
+  color: #916920;
+}
+
+.statusActive .assignmentStatusSelect {
+  border-color: #d7e5eb;
+  background: #f2f8fa;
+  color: #4c7285;
+}
+
+.statusApproved .assignmentStatusSelect {
+  border-color: #d5e8d5;
+  background: #f1f8f1;
+  color: #4e7956;
+}
+
+.statusRecapture .assignmentStatusSelect {
+  border-color: #f0d9cc;
+  background: #fdf4ef;
+  color: #995a38;
 }
 
 .detailId {
@@ -1617,6 +1797,133 @@
   font-size: 9px;
 }
 
+.coordinateGroupHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.coordinateGroupHeading > strong {
+  color: #526457;
+  font-size: 9px;
+}
+
+.pickOnMapButton {
+  display: inline-flex;
+  min-height: 27px;
+  align-items: center;
+  gap: 5px;
+  padding: 0 8px;
+  border: 1px solid #dfe8de;
+  border-radius: 6px;
+  background: white;
+  color: #57745b;
+  cursor: pointer;
+  font: inherit;
+  font-size: 8px;
+  font-weight: 650;
+}
+
+.pickOnMapButton:hover {
+  background: #edf4e9;
+}
+
+.targetMapPicker {
+  display: grid;
+  gap: 11px;
+}
+
+.targetMapCanvas {
+  position: relative;
+  min-height: 190px;
+  aspect-ratio: 760 / 340;
+  overflow: hidden;
+  border: 1px solid #e3e9e0;
+  border-radius: 9px;
+  background: #e5ecd9;
+}
+
+.targetMapArtwork {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.targetMapHitArea {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: crosshair;
+}
+
+.targetMapHitArea:focus-visible {
+  outline: 3px solid #285b43;
+  outline-offset: -4px;
+}
+
+.pickedMapMarker {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.demoMapLabel {
+  position: absolute;
+  z-index: 3;
+  top: 9px;
+  left: 9px;
+  padding: 5px 7px;
+  border: 1px solid rgb(255 255 255 / 80%);
+  border-radius: 5px;
+  background: rgb(255 255 255 / 82%);
+  color: #65756a;
+  font-size: 7px;
+  font-weight: 750;
+  letter-spacing: .4px;
+  pointer-events: none;
+}
+
+.mapSelectionOutput {
+  display: block;
+  min-height: 34px;
+  padding: 9px 10px;
+  border: 1px solid #e5ebe3;
+  border-radius: 7px;
+  background: #fafcf9;
+  color: #46594b;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.demoMapNotice {
+  margin: 0;
+  color: #7a6947;
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.mapPickerActions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #edf0ed;
+}
+
+.primaryButton:disabled {
+  cursor: not-allowed;
+  opacity: .48;
+  transform: none;
+}
+
 .captureTargetsButton {
   display: inline-flex;
   min-height: 33px;
@@ -1927,6 +2234,20 @@
 
   .content {
     padding: 25px 16px 20px;
+  }
+
+  .apiSyncCard {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    padding: 12px;
+  }
+
+  .apiSyncActions {
+    justify-content: flex-start;
+  }
+
+  .apiConnectForm {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .pageHeading {

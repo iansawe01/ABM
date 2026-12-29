@@ -34,6 +34,7 @@ export type FieldUser = {
   phone: string;
   email: string;
   district: string;
+  accountId?: string | null;
 };
 
 export const demoAssignments: Assignment[] = [

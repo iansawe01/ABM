@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -14,48 +14,154 @@ import {
   SafeAreaProvider,
   SafeAreaView,
 } from "react-native-safe-area-context";
+import {
+  AbmApiClient,
+  type ApiAssignment,
+  type ApiAttendance,
+  type ApiCapture,
+  type ApiEmployee,
+  type ApiMessage,
+} from "@abm/api-client";
 
 type Capture = {
   latitude: number;
   longitude: number;
   accuracyMeters: number | null;
   capturedAt: string;
+  capturedAtIso?: string;
 };
 
-const assignment = {
+type FieldTarget = {
+  id: string | null;
+  name: string;
+  latitude: number;
+  longitude: number;
+};
+
+const sampleWorkHistory = [
+  {
+    id: "ABM-2045",
+    title: "Pine Creek marker check",
+    area: "North District",
+    daysAgo: 3,
+    capturedPoints: 2,
+    status: "Approved",
+  },
+  {
+    id: "ABM-2038",
+    title: "East ridge access audit",
+    area: "East District",
+    daysAgo: 9,
+    capturedPoints: 2,
+    status: "Completed",
+  },
+  {
+    id: "ABM-2029",
+    title: "Creek crossing visibility check",
+    area: "North District",
+    daysAgo: 16,
+    capturedPoints: 2,
+    status: "Approved",
+  },
+  {
+    id: "ABM-2014",
+    title: "South boundary sign survey",
+    area: "South District",
+    daysAgo: 23,
+    capturedPoints: 1,
+    status: "Awaiting review",
+  },
+  {
+    id: "ABM-2008",
+    title: "West trail marker replacement",
+    area: "West District",
+    daysAgo: 29,
+    capturedPoints: 2,
+    status: "Completed",
+  },
+] as const;
+
+const demoAssignment = {
   id: "ABM-2047",
   title: "North Ridge boundary",
   area: "North District",
   due: "Today · 3:30 PM",
 };
 
-const targets = [
+const demoTargets: FieldTarget[] = [
   {
+    id: null,
     name: "North gate",
     latitude: 37.78342,
     longitude: -122.40918,
   },
   {
+    id: null,
     name: "Creek crossing",
     latitude: 37.79066,
     longitude: -122.40271,
   },
 ] as const;
 
+const apiBaseUrl =
+  process.env.EXPO_PUBLIC_ABM_API_URL ?? "http://127.0.0.1:3001";
+
 function formatCoordinate(latitude: number, longitude: number) {
   return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+}
+
+function toCapture(capture: ApiCapture): Capture {
+  return {
+    latitude: capture.latitude,
+    longitude: capture.longitude,
+    accuracyMeters: capture.accuracyMeters,
+    capturedAt: new Date(capture.capturedAt).toLocaleTimeString([], {
+      hour: "numeric",
+      minute: "2-digit",
+    }),
+    capturedAtIso: capture.capturedAt,
+  };
+}
+
+function toCaptureOrNull(capture: ApiCapture | null): Capture | null {
+  return capture ? toCapture(capture) : null;
+}
+
+function dateDaysAgo(daysAgo: number, from: Date) {
+  const date = new Date(from);
+  date.setDate(date.getDate() - daysAgo);
+  return date;
+}
+
+function formatWorkDate(date: Date) {
+  return date.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
 }
 
 export default function App() {
   const [activePage, setActivePage] = useState<"assignment" | "my-work">(
     "assignment",
   );
+  const [apiTokenDraft, setApiTokenDraft] = useState("");
+  const [apiAccessToken, setApiAccessToken] = useState("");
+  const [apiConnected, setApiConnected] = useState(false);
+  const [apiConnecting, setApiConnecting] = useState(false);
+  const [showApiConnect, setShowApiConnect] = useState(false);
+  const [apiError, setApiError] = useState("");
+  const [fieldProfile, setFieldProfile] = useState<ApiEmployee | null>(null);
+  const [apiAssignments, setApiAssignments] = useState<ApiAssignment[]>([]);
+  const [apiAttendance, setApiAttendance] = useState<ApiAttendance[]>([]);
+  const [apiMessages, setApiMessages] = useState<ApiMessage[]>([]);
+  const [selectedAssignmentId, setSelectedAssignmentId] = useState("");
   const [captures, setCaptures] = useState<[Capture | null, Capture | null]>([
     null,
     null,
   ]);
   const [isLocating, setIsLocating] = useState(false);
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [localIsSubmitted, setIsSubmitted] = useState(false);
   const [notice, setNotice] = useState("");
   const [noticeIsError, setNoticeIsError] = useState(false);
   const [supervisorMessageAcknowledged, setSupervisorMessageAcknowledged] =
@@ -64,6 +170,44 @@ export default function App() {
   const [conversationReplies, setConversationReplies] = useState<string[]>([]);
   const [messageNotice, setMessageNotice] = useState("");
 
+  const currentApiAssignment =
+    apiAssignments.find((assignment) => assignment.id === selectedAssignmentId) ??
+    apiAssignments.find((assignment) => assignment.status === "in_progress") ??
+    apiAssignments[0] ??
+    null;
+  const assignment = currentApiAssignment
+    ? {
+      id: currentApiAssignment.id,
+      title: currentApiAssignment.title,
+      area: currentApiAssignment.area ?? "Unassigned area",
+      due: new Date(currentApiAssignment.deadlineAt).toLocaleString(),
+    }
+    : demoAssignment;
+  const targets: FieldTarget[] = currentApiAssignment
+    ? [...currentApiAssignment.targets]
+      .sort((first, second) => first.slot.localeCompare(second.slot))
+      .map((target) => ({
+        id: target.id,
+        name: `Target ${target.slot}`,
+        latitude: target.latitude,
+        longitude: target.longitude,
+      }))
+    : demoTargets;
+  const apiCaptures: [Capture | null, Capture | null] = currentApiAssignment
+    ? [
+      toCaptureOrNull(
+        currentApiAssignment.targets.find((target) => target.slot === "A")
+          ?.capture ?? null,
+      ),
+      toCaptureOrNull(
+        currentApiAssignment.targets.find((target) => target.slot === "B")
+          ?.capture ?? null,
+      ),
+    ]
+    : [null, null];
+  const isSubmitted = apiConnected
+    ? currentApiAssignment?.status !== "in_progress" || localIsSubmitted
+    : localIsSubmitted;
   const nextIndex = captures.findIndex((capture) => capture === null);
   const completedCount = captures.filter((capture) => capture !== null).length;
   const workStatus = isSubmitted
@@ -71,6 +215,247 @@ export default function App() {
     : completedCount === targets.length
       ? "Ready to submit"
       : "In progress";
+  const today = new Date();
+  today.setHours(23, 59, 59, 999);
+  const periodStart = dateDaysAgo(30, today);
+  periodStart.setHours(0, 0, 0, 0);
+  const workRecords = (apiConnected
+    ? apiAssignments.map((record) => {
+        const capturesForAssignment = record.targets
+          .map((target) => target.capture)
+          .filter((capture): capture is ApiCapture => capture !== null);
+        const captureDates = capturesForAssignment.map(
+          (capture) => new Date(capture.capturedAt),
+        );
+        const activityDate =
+          captureDates.sort((first, second) => second.getTime() - first.getTime())[0] ??
+          new Date(record.scheduledAt);
+        return {
+          id: record.id,
+          title: record.title,
+          area: record.area ?? "Unassigned area",
+          date: activityDate,
+          capturedPoints: capturesForAssignment.length,
+          status:
+            record.status === "approved"
+              ? "Approved"
+              : record.status === "awaiting_review"
+                ? "Awaiting review"
+                : "In progress",
+        };
+      })
+    : [
+        {
+          id: assignment.id,
+          title: assignment.title,
+          area: assignment.area,
+          date: today,
+          capturedPoints: completedCount,
+          status: workStatus,
+        },
+        ...sampleWorkHistory.map((record) => ({
+          ...record,
+          date: dateDaysAgo(record.daysAgo, today),
+        })),
+      ])
+    .filter((record) => record.date >= periodStart && record.date <= today)
+    .sort((first, second) => second.date.getTime() - first.date.getTime());
+  const workDays = apiConnected
+    ? new Set(
+        apiAttendance
+          .filter(
+            (record) =>
+              record.status === "worked" &&
+              new Date(`${record.workDate}T12:00:00`) >= periodStart &&
+              new Date(`${record.workDate}T12:00:00`) <= today,
+          )
+          .map((record) => record.workDate),
+      ).size
+    : new Set(
+        workRecords
+          .filter((record) => record.capturedPoints > 0)
+          .map((record) => record.date.toDateString()),
+      ).size;
+  const capturedPoints = workRecords.reduce(
+    (total, record) => total + record.capturedPoints,
+    0,
+  );
+  const unreadMessageCount = apiMessages.filter(
+    (message) =>
+      message.recipientAccountId === fieldProfile?.accountId &&
+      message.acknowledgedAt === null,
+  ).length;
+
+  async function connectToApi() {
+    const token = apiTokenDraft.trim();
+    if (!token) {
+      setApiError("Paste a valid access token from the configured identity provider.");
+      return;
+    }
+
+    setApiConnecting(true);
+    setApiError("");
+    try {
+      const client = new AbmApiClient(apiBaseUrl, token);
+      const [profile, assignments, attendance] = await Promise.all([
+        client.getMyEmployee(),
+        client.getAssignments(),
+        client.getMyAttendance(),
+      ]);
+      const selected =
+        assignments.find((record) => record.status === "in_progress") ??
+        assignments[0] ??
+        null;
+      const messages = selected
+        ? await client.getMessages(selected.id)
+        : [];
+      setFieldProfile(profile);
+      setApiAssignments(assignments);
+      setApiAttendance(attendance);
+      setApiMessages(messages);
+      setSelectedAssignmentId(selected?.id ?? "");
+      setCaptures(
+        selected
+          ? [
+              toCaptureOrNull(
+                selected.targets.find((target) => target.slot === "A")
+                  ?.capture ?? null,
+              ),
+              toCaptureOrNull(
+                selected.targets.find((target) => target.slot === "B")
+                  ?.capture ?? null,
+              ),
+            ]
+          : [null, null],
+      );
+      setIsSubmitted(
+        selected
+          ? selected.status === "awaiting_review" ||
+              selected.status === "approved"
+          : false,
+      );
+      setApiAccessToken(token);
+      setApiConnected(true);
+      setApiTokenDraft("");
+      setShowApiConnect(false);
+      setSupervisorMessageAcknowledged(false);
+      setApiError("");
+      setNotice(
+        selected
+          ? "Connected to ABM. Your assigned work and history are synced."
+          : "Connected to ABM. No assignments are currently assigned to you.",
+      );
+      setNoticeIsError(false);
+    } catch (error) {
+      setApiError(
+        error instanceof Error
+          ? error.message
+          : "Could not connect to the ABM API.",
+      );
+    } finally {
+      setApiConnecting(false);
+    }
+  }
+
+  async function refreshFieldData() {
+    if (!apiAccessToken) return;
+    setApiError("");
+    try {
+      const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+      const [assignments, attendance] = await Promise.all([
+        client.getAssignments(),
+        client.getMyAttendance(),
+      ]);
+      setApiAssignments(assignments);
+      setApiAttendance(attendance);
+      const selected =
+        assignments.find((record) => record.id === selectedAssignmentId) ??
+        assignments.find((record) => record.status === "in_progress") ??
+        assignments[0] ??
+        null;
+      setSelectedAssignmentId(selected?.id ?? "");
+      if (selected) {
+        setCaptures([
+          toCaptureOrNull(
+            selected.targets.find((target) => target.slot === "A")?.capture ??
+              null,
+          ),
+          toCaptureOrNull(
+            selected.targets.find((target) => target.slot === "B")?.capture ??
+              null,
+          ),
+        ]);
+        setIsSubmitted(
+          selected.status === "awaiting_review" ||
+            selected.status === "approved",
+        );
+        setApiMessages(await client.getMessages(selected.id));
+      }
+    } catch (error) {
+      setApiError(
+        error instanceof Error
+          ? error.message
+          : "Could not sync field work with the API.",
+      );
+    }
+  }
+
+  function selectApiAssignment(id: string) {
+    const selected = apiAssignments.find((record) => record.id === id);
+    if (!selected) return;
+    setSelectedAssignmentId(selected.id);
+    setCaptures([
+      toCaptureOrNull(
+        selected.targets.find((target) => target.slot === "A")?.capture ?? null,
+      ),
+      toCaptureOrNull(
+        selected.targets.find((target) => target.slot === "B")?.capture ?? null,
+      ),
+    ]);
+    setIsSubmitted(
+      selected.status === "awaiting_review" || selected.status === "approved",
+    );
+    setNotice("");
+    setNoticeIsError(false);
+  }
+
+  function disconnectApi() {
+    setApiConnected(false);
+    setApiAccessToken("");
+    setApiAssignments([]);
+    setApiAttendance([]);
+    setApiMessages([]);
+    setFieldProfile(null);
+    setSelectedAssignmentId("");
+    setCaptures([null, null]);
+    setIsSubmitted(false);
+    setApiError("");
+    setNotice("Disconnected. The app is back in local demo mode.");
+    setNoticeIsError(false);
+  }
+
+  useEffect(() => {
+    if (!apiConnected || !apiAccessToken || !currentApiAssignment) return;
+    let active = true;
+    const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+    client
+      .getMessages(currentApiAssignment.id)
+      .then((messages) => {
+        if (active) setApiMessages(messages);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setApiError(
+            error instanceof Error
+              ? error.message
+              : "Could not load assignment messages.",
+          );
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiConnected, apiAccessToken, currentApiAssignment?.id]);
 
   function recordCapture(index: number, capture: Capture) {
     setCaptures((current) => {
@@ -80,13 +465,15 @@ export default function App() {
     });
     setIsSubmitted(false);
     setNotice(
-      `${targets[index].name} captured. This position is stored only in this demo session.`,
+      apiConnected
+        ? `${targets[index].name} captured and synced with the API.`
+        : `${targets[index].name} captured. This position is stored only in this demo session.`,
     );
     setNoticeIsError(false);
   }
 
-  async function captureDeviceLocation() {
-    if (nextIndex < 0 || isLocating) return;
+  async function captureDeviceLocation(targetIndex = nextIndex) {
+    if (targetIndex < 0 || targetIndex >= targets.length || isLocating) return;
 
     setIsLocating(true);
     setNotice("");
@@ -110,7 +497,8 @@ export default function App() {
         accuracy: Location.Accuracy.High,
       });
 
-      recordCapture(nextIndex, {
+      const capturedAtIso = new Date(position.timestamp).toISOString();
+      const capture: Capture = {
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
         accuracyMeters: position.coords.accuracy,
@@ -118,7 +506,39 @@ export default function App() {
           hour: "numeric",
           minute: "2-digit",
         }),
-      });
+        capturedAtIso,
+      };
+      if (apiConnected) {
+        const target = targets[targetIndex];
+        if (!apiAccessToken || !currentApiAssignment || !target.id) {
+          throw new Error("The selected API target is not available to capture.");
+        }
+        if (capture.accuracyMeters === null) {
+          throw new Error("The device did not report GPS accuracy for this capture.");
+        }
+        const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+        const saved = await client.submitCapture(
+          currentApiAssignment.id,
+          target.id,
+          {
+            latitude: capture.latitude,
+            longitude: capture.longitude,
+            accuracyMeters: capture.accuracyMeters,
+            capturedAt: capturedAtIso,
+          },
+        );
+        recordCapture(targetIndex, toCapture(saved));
+        const refreshedAssignments = await client.getAssignments();
+        setApiAssignments(refreshedAssignments);
+        const refreshed = refreshedAssignments.find(
+          (record) => record.id === currentApiAssignment.id,
+        );
+        if (refreshed) {
+          setIsSubmitted(refreshed.status !== "in_progress");
+        }
+      } else {
+        recordCapture(targetIndex, capture);
+      }
     } catch (error) {
       setNotice(
         error instanceof Error
@@ -132,7 +552,7 @@ export default function App() {
   }
 
   function captureSampleLocation() {
-    if (nextIndex < 0) return;
+    if (apiConnected || nextIndex < 0) return;
     const target = targets[nextIndex];
     const offset = nextIndex === 0 ? 0.00006 : -0.00004;
     recordCapture(nextIndex, {
@@ -161,6 +581,10 @@ export default function App() {
   }
 
   function submitForReview() {
+    if (apiConnected) {
+      void refreshFieldData();
+      return;
+    }
     setIsSubmitted(true);
     setNotice(
       "Submitted in this UI prototype only. No supervisor or server is connected.",
@@ -168,15 +592,63 @@ export default function App() {
     setNoticeIsError(false);
   }
 
-  function sendConversationReply(message = replyDraft) {
+  async function sendConversationReply(message = replyDraft) {
     const trimmedMessage = message.trim();
     if (!trimmedMessage) return;
+
+    if (apiConnected) {
+      if (!apiAccessToken || !currentApiAssignment?.createdByAccountId) {
+        setApiError(
+          "This assignment has no linked supervisor account for messaging yet.",
+        );
+        return;
+      }
+      try {
+        const client = new AbmApiClient(apiBaseUrl, apiAccessToken);
+        const sent = await client.sendMessage(
+          currentApiAssignment.id,
+          currentApiAssignment.createdByAccountId,
+          trimmedMessage,
+        );
+        setApiMessages((current) => [...current, sent]);
+        setReplyDraft("");
+        setMessageNotice("Reply sent and synced with your supervisor.");
+      } catch (error) {
+        setApiError(
+          error instanceof Error
+            ? error.message
+            : "Could not send the assignment reply.",
+        );
+      }
+      return;
+    }
 
     setConversationReplies((current) => [...current, trimmedMessage]);
     setReplyDraft("");
     setMessageNotice(
       "Reply saved in this field-app demo only; it was not delivered to a supervisor.",
     );
+  }
+
+  async function acknowledgeApiMessage(messageId: string) {
+    if (!apiAccessToken) return;
+    try {
+      const acknowledged = await new AbmApiClient(
+        apiBaseUrl,
+        apiAccessToken,
+      ).acknowledgeMessage(messageId);
+      setApiMessages((current) =>
+        current.map((message) =>
+          message.id === messageId ? acknowledged : message,
+        ),
+      );
+    } catch (error) {
+      setApiError(
+        error instanceof Error
+          ? error.message
+          : "Could not acknowledge the supervisor message.",
+      );
+    }
   }
 
   return (
@@ -198,9 +670,103 @@ export default function App() {
             </View>
           </View>
           <View style={styles.profileBadge}>
-            <Text style={styles.profileInitials}>JC</Text>
+            <Text style={styles.profileInitials}>
+              {fieldProfile
+                ? fieldProfile.displayName
+                    .split(/\s+/)
+                    .map((part) => part[0])
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase()
+                : "JC"}
+            </Text>
             <View style={styles.onlineDot} />
           </View>
+        </View>
+
+        <View style={styles.apiSyncCard}>
+          <View style={styles.apiSyncHeader}>
+            <View>
+              <Text style={styles.apiSyncTitle}>
+                {apiConnected ? "Connected to ABM" : "Demo mode"}
+              </Text>
+              <Text style={styles.apiSyncDescription}>
+                {apiConnected
+                  ? "Assignments, captures, and messages sync with the API."
+                  : "Connect to sync work with your supervisor."}
+              </Text>
+            </View>
+            <View style={styles.apiSyncButtons}>
+              {apiConnected ? (
+                <>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void refreshFieldData()}
+                    style={styles.apiSyncButton}
+                  >
+                    <Text style={styles.apiSyncButtonText}>Sync</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={disconnectApi}
+                    style={styles.apiSyncTextButton}
+                  >
+                    <Text style={styles.apiSyncTextButtonText}>Disconnect</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setApiError("");
+                    setShowApiConnect((current) => !current);
+                  }}
+                  style={styles.apiSyncButton}
+                >
+                  <Text style={styles.apiSyncButtonText}>
+                    {showApiConnect ? "Cancel" : "Connect"}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          </View>
+          {showApiConnect && !apiConnected ? (
+            <View style={styles.apiConnectForm}>
+              <TextInput
+                accessibilityLabel="OIDC access token"
+                autoCapitalize="none"
+                autoCorrect={false}
+                onChangeText={setApiTokenDraft}
+                placeholder="Paste identity-provider access token"
+                placeholderTextColor="#94a096"
+                secureTextEntry
+                style={styles.apiTokenInput}
+                value={apiTokenDraft}
+              />
+              <Pressable
+                accessibilityRole="button"
+                disabled={apiConnecting}
+                onPress={() => void connectToApi()}
+                style={[
+                  styles.apiSyncButton,
+                  apiConnecting ? styles.apiSyncButtonDisabled : null,
+                ]}
+              >
+                <Text style={styles.apiSyncButtonText}>
+                  {apiConnecting ? "Connecting…" : "Sign in"}
+                </Text>
+              </Pressable>
+              <Text style={styles.apiTokenHint}>
+                Token stays in memory until disconnect or app reload. Configure
+                the API URL for your device network.
+              </Text>
+            </View>
+          ) : null}
+          {apiError ? (
+            <Text accessibilityLiveRegion="polite" style={styles.apiError}>
+              {apiError}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.pageTabs}>
@@ -242,11 +808,67 @@ export default function App() {
           </Pressable>
         </View>
 
-        {activePage === "assignment" ? (
+        {apiConnected && apiAssignments.length > 1 ? (
+          <ScrollView
+            horizontal
+            contentContainerStyle={styles.assignmentQueue}
+            showsHorizontalScrollIndicator={false}
+          >
+            {apiAssignments.map((record) => (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{
+                  selected: record.id === currentApiAssignment?.id,
+                }}
+                key={record.id}
+                onPress={() => selectApiAssignment(record.id)}
+                style={[
+                  styles.assignmentQueueItem,
+                  record.id === currentApiAssignment?.id
+                    ? styles.assignmentQueueItemActive
+                    : null,
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.assignmentQueueTitle,
+                    record.id === currentApiAssignment?.id
+                      ? styles.assignmentQueueTitleActive
+                      : null,
+                  ]}
+                >
+                  {record.title}
+                </Text>
+                <Text style={styles.assignmentQueueStatus}>
+                  {record.status.replace("_", " ")}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {activePage === "assignment" && apiConnected && !currentApiAssignment ? (
+          <View style={styles.emptyAssignmentCard}>
+            <Text style={styles.emptyAssignmentTitle}>No assigned work yet</Text>
+            <Text style={styles.emptyAssignmentText}>
+              New assignments from your supervisor will appear here after you sync.
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => void refreshFieldData()}
+              style={styles.apiSyncButton}
+            >
+              <Text style={styles.apiSyncButtonText}>Refresh assignments</Text>
+            </Pressable>
+          </View>
+        ) : activePage === "assignment" ? (
           <>
         <View style={styles.greeting}>
           <Text style={styles.eyebrow}>TODAY&apos;S ASSIGNMENT</Text>
-          <Text style={styles.greetingTitle}>Good morning, Jordan</Text>
+          <Text style={styles.greetingTitle}>
+            Good morning, {fieldProfile?.displayName ?? "Jordan"}
+          </Text>
           <Text style={styles.greetingSubtitle}>
             Your assigned field work is ready.
           </Text>
@@ -289,7 +911,9 @@ export default function App() {
             <View>
               <Text style={styles.messageSectionTitle}>Supervisor updates</Text>
               <Text style={styles.messageSectionSubtitle}>
-                Assignment conversation · sample interaction
+                {apiConnected
+                  ? "Assignment conversation · synced"
+                  : "Assignment conversation · sample interaction"}
               </Text>
             </View>
             <View
@@ -301,44 +925,111 @@ export default function App() {
               ]}
             >
               <Text style={styles.messageCountText}>
-                {supervisorMessageAcknowledged ? "Seen" : "1 new"}
+                {apiConnected
+                  ? unreadMessageCount
+                    ? `${unreadMessageCount} new`
+                    : "Up to date"
+                  : supervisorMessageAcknowledged
+                    ? "Seen"
+                    : "1 new"}
               </Text>
             </View>
           </View>
 
-          <View style={styles.incomingMessage}>
-            <View style={styles.incomingMessageMeta}>
-              <Text style={styles.messageSender}>Alex Morgan · Supervisor</Text>
-              <Text style={styles.messageTime}>9:12 AM</Text>
-            </View>
-            <Text style={styles.incomingMessageText}>
-              Please capture North gate first, then head to Creek crossing. Let
-              me know if you have trouble accessing either point.
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => setSupervisorMessageAcknowledged(true)}
-              style={[
-                styles.acknowledgeButton,
-                supervisorMessageAcknowledged
-                  ? styles.acknowledgeButtonDone
-                  : null,
-              ]}
-            >
-              <Text style={styles.acknowledgeButtonText}>
-                {supervisorMessageAcknowledged
-                  ? "✓ Acknowledged"
-                  : "Acknowledge update"}
-              </Text>
-            </Pressable>
-          </View>
+          {apiConnected ? (
+            apiMessages.length ? (
+              apiMessages.map((message) => {
+                const isIncoming =
+                  message.recipientAccountId === fieldProfile?.accountId;
+                return (
+                  <View
+                    key={message.id}
+                    style={
+                      isIncoming
+                        ? styles.incomingMessage
+                        : styles.outgoingMessage
+                    }
+                  >
+                    <View style={styles.incomingMessageMeta}>
+                      <Text style={styles.messageSender}>
+                        {isIncoming ? "Supervisor" : "You"}
+                      </Text>
+                      <Text style={styles.messageTime}>
+                        {new Date(message.sentAt).toLocaleTimeString([], {
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </Text>
+                    </View>
+                    <Text
+                      style={
+                        isIncoming
+                          ? styles.incomingMessageText
+                          : styles.outgoingMessageText
+                      }
+                    >
+                      {message.body}
+                    </Text>
+                    {isIncoming && !message.acknowledgedAt ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => void acknowledgeApiMessage(message.id)}
+                        style={styles.acknowledgeButton}
+                      >
+                        <Text style={styles.acknowledgeButtonText}>
+                          Acknowledge
+                        </Text>
+                      </Pressable>
+                    ) : message.acknowledgedAt ? (
+                      <Text style={styles.messageTime}>Acknowledged</Text>
+                    ) : null}
+                  </View>
+                );
+              })
+            ) : (
+              <View style={styles.incomingMessage}>
+                <Text style={styles.incomingMessageText}>
+                  No messages in this assignment conversation yet.
+                </Text>
+              </View>
+            )
+          ) : (
+            <>
+              <View style={styles.incomingMessage}>
+                <View style={styles.incomingMessageMeta}>
+                  <Text style={styles.messageSender}>Alex Morgan · Supervisor</Text>
+                  <Text style={styles.messageTime}>9:12 AM</Text>
+                </View>
+                <Text style={styles.incomingMessageText}>
+                  Please capture North gate first, then head to Creek crossing. Let
+                  me know if you have trouble accessing either point.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => setSupervisorMessageAcknowledged(true)}
+                  style={[
+                    styles.acknowledgeButton,
+                    supervisorMessageAcknowledged
+                      ? styles.acknowledgeButtonDone
+                      : null,
+                  ]}
+                >
+                  <Text style={styles.acknowledgeButtonText}>
+                    {supervisorMessageAcknowledged
+                      ? "✓ Acknowledged"
+                      : "Acknowledge update"}
+                  </Text>
+                </Pressable>
+              </View>
 
-          {conversationReplies.map((reply, index) => (
-            <View key={`${index}-${reply}`} style={styles.outgoingMessage}>
-              <Text style={styles.outgoingMessageLabel}>Your reply · just now</Text>
-              <Text style={styles.outgoingMessageText}>{reply}</Text>
-            </View>
-          ))}
+              {conversationReplies.map((reply, index) => (
+                <View key={`${index}-${reply}`} style={styles.outgoingMessage}>
+                  <Text style={styles.outgoingMessageLabel}>Your reply · just now</Text>
+                  <Text style={styles.outgoingMessageText}>{reply}</Text>
+                </View>
+              ))}
+            </>
+          )}
 
           <View style={styles.replyActions}>
             <TextInput
@@ -381,7 +1072,9 @@ export default function App() {
             </Text>
           ) : null}
           <Text style={styles.messagePrototypeNote}>
-            Sample content only. Supervisor and field-user apps are not synced.
+            {apiConnected
+              ? "Messages are stored with this assignment and shared with its supervisor."
+              : "Sample content only. Supervisor and field-user apps are not synced."}
           </Text>
         </View>
 
@@ -463,10 +1156,16 @@ export default function App() {
                 {capture && !isSubmitted ? (
                   <Pressable
                     accessibilityRole="button"
-                    onPress={() => clearCapture(index)}
+                    onPress={() =>
+                      apiConnected
+                        ? void captureDeviceLocation(index)
+                        : clearCapture(index)
+                    }
                     style={styles.recaptureButton}
                   >
-                    <Text style={styles.recaptureButtonText}>Recapture</Text>
+                    <Text style={styles.recaptureButtonText}>
+                      {apiConnected ? "Recapture GPS" : "Recapture"}
+                    </Text>
                   </Pressable>
                 ) : null}
               </View>
@@ -494,7 +1193,11 @@ export default function App() {
             <View style={styles.submittedCopy}>
               <Text style={styles.submittedTitle}>Check submitted</Text>
               <Text style={styles.submittedSubtitle}>
-                Your two captures are ready for supervisor review in this demo.
+                {apiConnected
+                  ? currentApiAssignment?.status === "approved"
+                    ? "Your assignment has been approved by your supervisor."
+                    : "Your captures are synced and ready for supervisor review."
+                  : "Your two captures are ready for supervisor review in this demo."}
               </Text>
             </View>
           </View>
@@ -506,7 +1209,7 @@ export default function App() {
               <Pressable
                 accessibilityRole="button"
                 disabled={isLocating}
-                onPress={captureDeviceLocation}
+                onPress={() => void captureDeviceLocation()}
                 style={({ pressed }) => [
                   styles.primaryButton,
                   pressed && !isLocating ? styles.primaryButtonPressed : null,
@@ -527,23 +1230,35 @@ export default function App() {
                 </Text>
                 {!isLocating ? <Text style={styles.buttonArrow}>→</Text> : null}
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={isLocating}
-                onPress={captureSampleLocation}
-                style={styles.sampleButton}
-              >
-                <Text style={styles.sampleButtonText}>Use sample GPS point</Text>
-              </Pressable>
+              {!apiConnected ? (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={isLocating}
+                  onPress={captureSampleLocation}
+                  style={styles.sampleButton}
+                >
+                  <Text style={styles.sampleButtonText}>Use sample GPS point</Text>
+                </Pressable>
+              ) : null}
             </>
           ) : isSubmitted ? (
-            <Pressable
-              accessibilityRole="button"
-              onPress={resetDemo}
-              style={styles.secondaryAction}
-            >
-              <Text style={styles.secondaryActionText}>Start another demo check</Text>
-            </Pressable>
+            apiConnected ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => void refreshFieldData()}
+                style={styles.secondaryAction}
+              >
+                <Text style={styles.secondaryActionText}>Refresh assignment status</Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                onPress={resetDemo}
+                style={styles.secondaryAction}
+              >
+                <Text style={styles.secondaryActionText}>Start another demo check</Text>
+              </Pressable>
+            )
           ) : (
             <Pressable
               accessibilityRole="button"
@@ -596,24 +1311,94 @@ export default function App() {
         <View style={styles.privacyNote}>
           <View style={styles.privacyIcon}><Text style={styles.privacyIconText}>i</Text></View>
           <Text style={styles.privacyText}>
-            Your GPS is requested only when you capture a point. This prototype
-            keeps demo captures on this screen and does not send them to a server.
+            {apiConnected
+              ? "Your GPS is requested only when you capture a point. Captured coordinates and accuracy are sent to the ABM API for this assignment."
+              : "Your GPS is requested only when you capture a point. This prototype keeps demo captures on this screen and does not send them to a server."}
           </Text>
         </View>
 
-        <Text style={styles.footer}>ABM FIELD WORKSPACE · UI PROTOTYPE</Text>
+        <Text style={styles.footer}>
+          {apiConnected
+            ? "ABM FIELD WORKSPACE · API SYNC"
+            : "ABM FIELD WORKSPACE · UI PROTOTYPE"}
+        </Text>
           </>
         ) : (
           <View style={styles.myWorkPage}>
             <View style={styles.myWorkHeading}>
-              <Text style={styles.eyebrow}>FIELD RECORDS · LOCAL DEMO</Text>
+              <Text style={styles.eyebrow}>
+                {apiConnected
+                  ? "SYNCED ACTIVITY · LAST 31 DAYS"
+                  : "MY ACTIVITY · LAST 31 DAYS"}
+              </Text>
               <Text style={styles.greetingTitle}>My work data</Text>
               <Text style={styles.greetingSubtitle}>
-                Review the assignment targets and GPS points captured in this session.
+                {formatWorkDate(periodStart)} – {formatWorkDate(today)}
               </Text>
             </View>
 
-            <View style={styles.workRecordCard}>
+            <View style={styles.workPeriodCard}>
+              <View style={styles.workMetricRow}>
+                <View style={styles.workMetric}>
+                  <Text style={styles.workMetricValue}>{workDays}</Text>
+                  <Text style={styles.workMetricLabel}>Days worked</Text>
+                </View>
+                <View style={styles.workMetricDivider} />
+                <View style={styles.workMetric}>
+                  <Text style={styles.workMetricValue}>{workRecords.length}</Text>
+                  <Text style={styles.workMetricLabel}>Assignments</Text>
+                </View>
+                <View style={styles.workMetricDivider} />
+                <View style={styles.workMetric}>
+                  <Text style={styles.workMetricValue}>{capturedPoints}</Text>
+                  <Text style={styles.workMetricLabel}>GPS points</Text>
+                </View>
+              </View>
+            </View>
+
+            <View style={styles.activityHistoryCard}>
+              <View style={styles.activityHistoryHeader}>
+                <Text style={styles.activityHistoryTitle}>Recent activity</Text>
+                <View style={styles.sampleHistoryBadge}>
+                  <Text style={styles.sampleHistoryBadgeText}>
+                    {apiConnected ? "LIVE API DATA" : "SAMPLE HISTORY"}
+                  </Text>
+                </View>
+              </View>
+              {workRecords.map((record) => (
+                <View key={record.id} style={styles.activityRecord}>
+                  <View style={styles.activityRecordDate}>
+                    <Text style={styles.activityDateDay}>
+                      {record.date.toLocaleDateString(undefined, { day: "2-digit" })}
+                    </Text>
+                    <Text style={styles.activityDateMonth}>
+                      {record.date.toLocaleDateString(undefined, { month: "short" })}
+                    </Text>
+                  </View>
+                  <View style={styles.activityRecordCopy}>
+                    <View style={styles.activityRecordTitleRow}>
+                      <Text style={styles.activityRecordTitle}>{record.title}</Text>
+                      <Text style={styles.activityRecordStatus}>{record.status}</Text>
+                    </View>
+                    <Text style={styles.activityRecordMeta}>
+                      {record.id} · {record.area}
+                    </Text>
+                    <Text style={styles.activityRecordMeta}>
+                      {record.capturedPoints} GPS{" "}
+                      {record.capturedPoints === 1 ? "point" : "points"} captured
+                    </Text>
+                  </View>
+                </View>
+              ))}
+              {!workRecords.length ? (
+                <Text style={styles.workRecordNote}>
+                  No assignment activity is recorded in this 31-day period.
+                </Text>
+              ) : null}
+            </View>
+
+            {!apiConnected || currentApiAssignment ? (
+              <View style={styles.workRecordCard}>
               <View style={styles.workRecordHeader}>
                 <View style={styles.workRecordCopy}>
                   <Text style={styles.workRecordId}>{assignment.id}</Text>
@@ -670,10 +1455,12 @@ export default function App() {
               </View>
 
               <Text style={styles.workRecordNote}>
-                This demo shows one assignment only. Its data is kept in this
-                app session and is not synced or saved to an account.
+                {apiConnected
+                  ? "Assignment and GPS details are loaded from the ABM API."
+                  : "Historical entries are illustrative sample data. Today’s assignment shows captures from this session only; records are not synced or saved to an account."}
               </Text>
             </View>
+            ) : null}
           </View>
         )}
         </ScrollView>
@@ -700,6 +1487,89 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingTop: 10,
     paddingBottom: 23,
+  },
+  apiSyncCard: {
+    gap: 9,
+    marginBottom: 13,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: "#e3eae1",
+    borderRadius: 11,
+    backgroundColor: "#fff",
+  },
+  apiSyncHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  apiSyncTitle: {
+    color: "#34493a",
+    fontSize: 10,
+    fontWeight: "700",
+  },
+  apiSyncDescription: {
+    marginTop: 3,
+    color: "#859087",
+    fontSize: 8,
+  },
+  apiSyncButtons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  apiSyncButton: {
+    minHeight: 29,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 10,
+    borderRadius: 7,
+    backgroundColor: "#285b43",
+  },
+  apiSyncButtonText: {
+    color: "#fff",
+    fontSize: 8,
+    fontWeight: "700",
+  },
+  apiSyncButtonDisabled: {
+    opacity: 0.6,
+  },
+  apiSyncTextButton: {
+    minHeight: 29,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 5,
+  },
+  apiSyncTextButtonText: {
+    color: "#718074",
+    fontSize: 7,
+    fontWeight: "600",
+  },
+  apiConnectForm: {
+    alignItems: "stretch",
+    gap: 7,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: "#edf0eb",
+  },
+  apiTokenInput: {
+    minHeight: 34,
+    flex: 1,
+    paddingHorizontal: 9,
+    borderWidth: 1,
+    borderColor: "#dfe6dd",
+    borderRadius: 7,
+    color: "#34463a",
+    fontSize: 9,
+  },
+  apiTokenHint: {
+    color: "#89948b",
+    fontSize: 7,
+  },
+  apiError: {
+    color: "#a3443a",
+    fontSize: 8,
+    lineHeight: 12,
   },
   pageTabs: {
     flexDirection: "row",
@@ -732,6 +1602,55 @@ const styles = StyleSheet.create({
   pageTabTextActive: {
     color: "#2c6045",
     fontWeight: "700",
+  },
+  assignmentQueue: {
+    gap: 8,
+    paddingBottom: 13,
+  },
+  assignmentQueueItem: {
+    width: 138,
+    gap: 4,
+    padding: 9,
+    borderWidth: 1,
+    borderColor: "#e3eae1",
+    borderRadius: 9,
+    backgroundColor: "#fff",
+  },
+  assignmentQueueItemActive: {
+    borderColor: "#6f9777",
+    backgroundColor: "#f1f5ed",
+  },
+  assignmentQueueTitle: {
+    color: "#546456",
+    fontSize: 8,
+    fontWeight: "600",
+  },
+  assignmentQueueTitleActive: {
+    color: "#315f45",
+  },
+  assignmentQueueStatus: {
+    color: "#8a958d",
+    fontSize: 7,
+  },
+  emptyAssignmentCard: {
+    alignItems: "flex-start",
+    gap: 8,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#e3eae1",
+    borderRadius: 12,
+    backgroundColor: "#fff",
+  },
+  emptyAssignmentTitle: {
+    color: "#34493a",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  emptyAssignmentText: {
+    marginBottom: 3,
+    color: "#808c83",
+    fontSize: 9,
+    lineHeight: 14,
   },
   brand: {
     flexDirection: "row",
@@ -950,6 +1869,123 @@ const styles = StyleSheet.create({
   },
   myWorkHeading: {
     marginBottom: 3,
+  },
+  workPeriodCard: {
+    padding: 13,
+    borderWidth: 1,
+    borderColor: "#e3eae1",
+    borderRadius: 12,
+    backgroundColor: "#fff",
+  },
+  workMetricRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  workMetric: {
+    flex: 1,
+    alignItems: "center",
+    gap: 4,
+  },
+  workMetricValue: {
+    color: "#315f45",
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  workMetricLabel: {
+    color: "#7b887e",
+    fontSize: 7,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  workMetricDivider: {
+    width: 1,
+    height: 28,
+    backgroundColor: "#e8ede6",
+  },
+  activityHistoryCard: {
+    paddingHorizontal: 13,
+    borderWidth: 1,
+    borderColor: "#e3eae1",
+    borderRadius: 12,
+    backgroundColor: "#fff",
+  },
+  activityHistoryHeader: {
+    minHeight: 42,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  activityHistoryTitle: {
+    color: "#34493a",
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  sampleHistoryBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 20,
+    backgroundColor: "#f1f3eb",
+  },
+  sampleHistoryBadgeText: {
+    color: "#778272",
+    fontSize: 7,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+  },
+  activityRecord: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#edf0eb",
+  },
+  activityRecordDate: {
+    width: 36,
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 9,
+    backgroundColor: "#f1f5ed",
+  },
+  activityDateDay: {
+    color: "#345d42",
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  activityDateMonth: {
+    marginTop: 1,
+    color: "#829082",
+    fontSize: 7,
+    fontWeight: "600",
+  },
+  activityRecordCopy: {
+    minWidth: 0,
+    flex: 1,
+    gap: 3,
+  },
+  activityRecordTitleRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  activityRecordTitle: {
+    minWidth: 0,
+    flex: 1,
+    color: "#3c5041",
+    fontSize: 9,
+    fontWeight: "700",
+  },
+  activityRecordStatus: {
+    color: "#64806a",
+    fontSize: 7,
+    fontWeight: "600",
+  },
+  activityRecordMeta: {
+    color: "#869187",
+    fontSize: 7,
   },
   workRecordCard: {
     gap: 12,
